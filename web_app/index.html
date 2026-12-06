@@ -1,0 +1,36 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FloorCheck</title><style>
+body{font-family:Arial,sans-serif;max-width:640px;margin:auto;padding:16px;background:#F7F8FA;color:#14213D}
+section{background:#fff;border:1px solid #D5DBE6;border-radius:12px;padding:16px;margin:12px 0}
+textarea,input{width:100%;box-sizing:border-box;padding:8px;font:inherit}
+button{background:#1D5FD1;color:#fff;border:0;border-radius:8px;padding:12px 16px;margin:4px 4px 4px 0;font:inherit;cursor:pointer}
+button:disabled{background:#9AA5B8}
+.PASS{color:#0a7a2f}.FAIL{color:#b00020;font-weight:bold}.UNSURE{color:#9a6a00}
+#msg{position:sticky;top:0;background:#14213D;color:#fff;padding:12px;border-radius:8px}#msg:empty{display:none}
+img{max-width:100%;border-radius:8px}
+</style></head><body>
+<h1>FloorCheck <small>voice + camera inspection</small></h1>
+<p id="mode">Loading…</p><p id="msg" role="status"></p>
+<p><b>Made-up data only.</b> Photo and voice go to an outside service when Gemini is on.</p>
+<section><h2>1. Show and say</h2>
+<input type="file" id="photo" accept="image/*" capture="environment"><img id="prev" alt="">
+<p><button id="dictate">Speak (browser)</button><button id="sample">Use sample</button></p>
+<textarea id="note" rows="3" aria-label="Spoken note" placeholder='Say: "PO 2001, counted 24 pieces, box has a dent"'></textarea>
+<button id="go">Inspect</button></section>
+<section><h2>2. Result</h2><div id="out">Nothing yet.</div><button id="save" disabled>Yes, save this inspection</button></section>
+<section><h2>Saved inspections</h2><div id="recent"></div></section>
+<script>
+const $=id=>document.getElementById(id),say=t=>$("msg").textContent=t;let did=null,img=null,mime=null;
+const speak=t=>{try{speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(t));}catch(e){}};
+async function api(p,b){let r;try{r=await fetch(p,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)});}catch(e){throw new Error("Cannot reach the app. Is app.py still running? Open http://localhost:8000");}const d=await r.json();if(!r.ok)throw new Error(d.error);return d;}
+$("photo").onchange=e=>{const f=e.target.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>{$("prev").src=rd.result;img=rd.result.split(",")[1];mime=f.type;};rd.readAsDataURL(f);};
+$("sample").onclick=()=>{$("note").value="PO 2001, counted 24 pieces, box has a dent on one corner.";say("Sample added. Press Inspect.");};
+$("dictate").onclick=()=>{const S=window.SpeechRecognition||window.webkitSpeechRecognition;if(!S)return say("No dictation here. Use Chrome, or type.");const r=new S();r.lang="en-IN";r.onresult=e=>{$("note").value=e.results[0][0].transcript;say("Check the text, then press Inspect.");};r.onerror=e=>say("Dictation error: "+e.error);r.start();say("Listening…");};
+$("go").onclick=async()=>{if(!$("note").value.trim())return say("Say or type a note first (or press Use sample).");say("Checking…");$("save").disabled=true;
+ try{const d=await api("/api/inspect",{note:$("note").value,image:img,mime});did=d.draft_id;
+ $("out").innerHTML="<b>"+d.verdict+"</b> · "+d.mode+"<br>PO: "+(d.po?d.po_id+" ("+d.po.item+", expects "+d.po.expected_qty+")":"not found")+"<ul>"+d.checks.map(c=>`<li class="${c.result}">${c.name}: ${c.result} <small>${c.reason}</small></li>`).join("")+"</ul>";
+ $("save").disabled=false;say(d.spoken);speak(d.spoken);}catch(e){say(e.message);}};
+$("save").onclick=async()=>{try{await api("/api/save",{draft_id:did,confirm:true});$("save").disabled=true;say("Saved.");speak("Saved.");load();}catch(e){say(e.message);}};
+function load(){fetch("/api/recent").then(r=>r.json()).then(r=>$("recent").innerHTML=r.length?r.map(x=>`${x.created} · ${x.po_id} · ${x.verdict}`).join("<br>"):"None yet.");}
+fetch("/api/status").then(r=>r.json()).then(s=>{$("mode").textContent="Gemini: "+(s.gemini?"on ("+s.model+")":"off, demo mode (photo not analysed)");load();}).catch(()=>say("The app is not running. Run: python app.py, then open http://localhost:8000"));
+</script></body></html>
